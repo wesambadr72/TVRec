@@ -1,13 +1,12 @@
 """البحث الدلالي وحلّ العناوين: من Qdrant، مع جلب TMDB عند غياب العمل."""
 
 import logging
-import re
 from dataclasses import dataclass, field
 from typing import Any
 
 from config import load_settings
 from database import get_client
-from src.pipelines.text_builder import build_query_text
+from src.pipelines.text_builder import build_query_text, significant_tokens, tokenize
 from src.services.embeddings import embed_query
 from src.services.tmdb import search_multi
 
@@ -16,13 +15,6 @@ logger = logging.getLogger(__name__)
 DEFAULT_SEARCH_LIMIT = 10
 # الاستعلام الذي لا يتجاوز هذا العدد من الكلمات يُعامَل كاسم عمل (يتطلّب تأكيدًا معجميًّا).
 MAX_NAME_QUERY_WORDS = 4
-# كلمات وقف شائعة تُستبعد عند تأكيد الاسم (لا تُميّز عنوانًا عن آخر).
-STOPWORDS = frozenset(
-    {
-        "the", "a", "an", "of", "and", "or", "is", "in", "on", "to",
-        "for", "with", "at", "by", "from", "vs",
-    }
-)
 
 
 @dataclass(frozen=True)
@@ -100,19 +92,9 @@ def find_tmdb_candidates(
     return candidates
 
 
-def _tokenize(text: str) -> set[str]:
-    """يُجزّئ النص إلى كلمات صغيرة (يتعامل مع الشرطات والترقيم)."""
-    return set(re.findall(r"\w+", (text or "").lower()))
-
-
 def _looks_like_name(query: str) -> bool:
     """الاستعلام القصير يُعامَل كاسم عمل لا كوصف."""
     return len(query.split()) <= MAX_NAME_QUERY_WORDS
-
-
-def _significant_tokens(text: str) -> set[str]:
-    """كلمات النص المعبّرة (بعد استبعاد كلمات الوقف الشائعة)."""
-    return {token for token in _tokenize(text) if token not in STOPWORDS}
 
 
 def _has_lexical_overlap(query: str, title: str) -> bool:
@@ -120,10 +102,10 @@ def _has_lexical_overlap(query: str, title: str) -> bool:
 
     يمنع مطابقة كلمة شائعة وحدها (مثل «black» في «Orange Is the New Black»).
     """
-    query_tokens = _significant_tokens(query)
+    query_tokens = significant_tokens(query)
     if not query_tokens:
         return False
-    return query_tokens <= _tokenize(title)
+    return query_tokens <= tokenize(title)
 
 
 def resolve_query(query: str, limit: int = DEFAULT_SEARCH_LIMIT) -> SearchOutcome:

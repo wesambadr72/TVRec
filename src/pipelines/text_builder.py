@@ -1,3 +1,4 @@
+import re
 from typing import Any, Mapping
 
 EMBEDDING_TEXT_VERSION = 1
@@ -6,6 +7,25 @@ PASSAGE_PREFIX = "passage: "
 QUERY_PREFIX = "query: "
 
 MIN_OVERVIEW_LENGTH = 20
+
+# كلمات وقف شائعة لا تُميّز عنوانًا عن آخر عند المقارنة المعجمية.
+STOPWORDS = frozenset(
+    {
+        "the", "a", "an", "of", "and", "or", "is", "in", "on", "to",
+        "for", "with", "at", "by", "from", "vs",
+    }
+)
+
+
+def tokenize(text: str) -> set[str]:
+    """يُجزّئ النص إلى كلمات صغيرة (يتعامل مع الشرطات والترقيم واللغات غير اللاتينية)."""
+    return set(re.findall(r"\w+", (text or "").lower()))
+
+
+def significant_tokens(text: str) -> set[str]:
+    """كلمات النص المعبّرة (بعد استبعاد كلمات الوقف الشائعة)."""
+    return {token for token in tokenize(text) if token not in STOPWORDS}
+
 
 def _clean(value: Any) -> str:
     if value is None:

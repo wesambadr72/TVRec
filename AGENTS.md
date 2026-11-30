@@ -31,21 +31,6 @@ receives the top 4 similar titles with similarity scores.
     with on-demand additions for titles missing from Qdrant.
 -   **Anime:** not a separate classification; anime is represented
     within TMDB TV shows.
--   **Catalog language scope:** English and Arabic titles.
--   **Ingestion scope:** top ~1000 TMDB titles by `popularity.desc`,
-    with on-demand additions for titles missing from Qdrant.
--   **Anime:** not a separate classification; anime is represented
-    within TMDB TV shows.
--   **Catalog language scope:** English and Arabic titles.
--   **Ingestion scope:** top ~1000 TMDB titles by `popularity.desc`,
-    with on-demand additions for titles missing from Qdrant.
--   **Anime:** not a separate classification; anime is represented
-    within TMDB TV shows.
--   **Catalog language scope:** English and Arabic titles.
--   **Ingestion scope:** top ~1000 TMDB titles by `popularity.desc`,
-    with on-demand additions for titles missing from Qdrant.
--   **Anime:** not a separate classification; anime is represented
-    within TMDB TV shows.
 
 Do not add Jikan, another catalog provider, PostgreSQL, or another
 vector database unless the project owner explicitly changes the
@@ -176,7 +161,8 @@ control.
 
 Initial version: 1. Resolve the selected title from Qdrant. 2. Obtain
 its canonical embedding. 3. Query Qdrant for nearest neighbors. 4. Exclude the
-selected title. 5. Apply any confirmed media-type, language, or anime
+selected title and any other title from the same series/franchise (titles
+sharing significant title tokens). 5. Apply any confirmed media-type, language, or anime
 filters. 6. Optionally use vote count / rating as a secondary quality
 signal, without allowing popularity to dominate semantic relevance. 7.
 Return the top 4.
@@ -300,6 +286,9 @@ from Qdrant, with missing titles added on demand.
 
 -   Retrieve similar vectors from Qdrant.
 -   Exclude the source title.
+-   Exclude titles from the same series/franchise (not only the exact
+    same record), matched by shared significant title tokens, so sequels
+    and franchise entries are not recommended.
 -   Implement confirmed filters and optional secondary ranking.
 -   Return the top 4 results with similarity scores.
 -   Test recommendations across different genres and media types.
@@ -339,6 +328,9 @@ maintained reproducibly.
     once, with on-demand additions for titles missing from Qdrant.
 -   Anime classification: none; anime is represented within TMDB TV
     shows, with no dedicated label or filter.
+-   Recommendations exclude titles from the same series/franchise as the
+    source (matched by shared significant title tokens), not only the
+    exact same record, so sequels and franchise entries are filtered out.
 
 Ask for these decisions before implementing corresponding filters or
 making claims about catalog coverage.

@@ -18,3 +18,10 @@ wheels/
 
 # Ingestion checkpoint
 .ingestion_checkpoint.json
+
+/tests/
+/tests.*
+tests/*
+tests/
+/tests/test_*
+tests/test_*
