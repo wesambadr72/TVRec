@@ -63,6 +63,14 @@ def discover_page(media_type: str, page: int, original_language: str) -> dict[st
     )
 
 
+def search_multi(query: str, page: int = 1) -> dict[str, Any]:
+    """بحث بالاسم عبر TMDB (يُستخدَم عند إضافة عمل غير موجود في الكتالوج)."""
+    return _get(
+        "/search/multi",
+        {"query": query, "page": page, "include_adult": "false"},
+    )
+
+
 def get_genre_map(media_type: str) -> dict[int, str]:
     """خريطة معرّف التصنيف -> اسمه، لأن discover يعيد genre_ids فقط."""
     data = _get(f"/genre/{media_type}/list")

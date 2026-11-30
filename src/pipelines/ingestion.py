@@ -11,7 +11,7 @@ from config import load_settings
 from database import ensure_collection, get_client, make_point_id
 from src.pipelines.text_builder import EMBEDDING_TEXT_VERSION, build_passage
 from src.services.embeddings import embed_passages
-from src.services.tmdb import discover_page, get_genre_map
+from src.services.tmdb import discover_page, get_details, get_genre_map
 
 logger = logging.getLogger(__name__)
 
@@ -24,16 +24,10 @@ MAX_PAGES_PER_LANGUAGE = 25
 CHECKPOINT_PATH = Path(".ingestion_checkpoint.json")
 
 
-def normalize_record(
-    raw: dict[str, Any], media_type: str, genre_map: dict[int, str]
+def _build_payload(
+    media_type: str,raw: dict[str, Any],*,title: str | None,original_title: str | None,release_date: str | None,genres: list[str],
 ) -> dict[str, Any]:
-    """يحوّل سجل TMDB خام إلى حمولة مطابقة للمخطط (12 حقلًا) وبأنواع ثابتة."""
-    is_movie = media_type == "movie"
-    title = raw.get("title") if is_movie else raw.get("name")
-    original_title = raw.get("original_title") if is_movie else raw.get("original_name")
-    release_date = raw.get("release_date") if is_movie else raw.get("first_air_date")
-    genres = [genre_map[gid] for gid in (raw.get("genre_ids") or []) if gid in genre_map]
-
+    """الحمولة الموحّدة (12 حقلًا) التي تُخزَّن في Qdrant، بغضّ النظر عن مسار الإدخال."""
     return {
         "tmdb_id": int(raw["id"]),
         "media_type": media_type,
@@ -48,6 +42,36 @@ def normalize_record(
         "poster_path": raw.get("poster_path") or "",
         "embedding_text_version": EMBEDDING_TEXT_VERSION,
     }
+
+
+def normalize_record(
+    raw: dict[str, Any], media_type: str, genre_map: dict[int, str]
+) -> dict[str, Any]:
+    """يحوّل سجل discover خام إلى حمولة مطابقة للمخطط (12 حقلًا) وبأنواع ثابتة."""
+    is_movie = media_type == "movie"
+    genres = [genre_map[gid] for gid in (raw.get("genre_ids") or []) if gid in genre_map]
+    return _build_payload(
+        media_type,
+        raw,
+        title=raw.get("title") if is_movie else raw.get("name"),
+        original_title=raw.get("original_title") if is_movie else raw.get("original_name"),
+        release_date=raw.get("release_date") if is_movie else raw.get("first_air_date"),
+        genres=genres,
+    )
+
+
+def normalize_details(raw: dict[str, Any], media_type: str) -> dict[str, Any]:
+    """يطبّع تفاصيل عمل واحد (get_details) إلى نفس حمولة الإدخال الجماعي."""
+    is_movie = media_type == "movie"
+    genres = [genre["name"] for genre in (raw.get("genres") or []) if genre.get("name")]
+    return _build_payload(
+        media_type,
+        raw,
+        title=raw.get("title") if is_movie else raw.get("name"),
+        original_title=raw.get("original_title") if is_movie else raw.get("original_name"),
+        release_date=raw.get("release_date") if is_movie else raw.get("first_air_date"),
+        genres=genres,
+    )
 
 
 def collect_records(media_type: str, target: int) -> list[dict[str, Any]]:
@@ -108,6 +132,16 @@ def ingest_media_type(media_type: str, target: int) -> int:
     for start in range(0, len(texts), BATCH_SIZE):
         vectors.extend(embed_passages(texts[start : start + BATCH_SIZE]))
     return upsert_points(build_points(records, vectors))
+
+
+def ingest_title(media_type: str, tmdb_id: int) -> dict[str, Any]:
+    """الإضافة الفورية: يجلب عملًا واحدًا من TMDB ويضمّنه ويدرجه (idempotent)."""
+    raw = get_details(media_type, tmdb_id)
+    record = normalize_details(raw, media_type)
+    vector = embed_passages([build_passage(record)])[0]
+    upsert_points(build_points([record], [vector]))
+    logger.info("ingested %s %s on demand", media_type, tmdb_id)
+    return record
 
 
 def load_checkpoint() -> dict[str, Any]:
