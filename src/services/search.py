@@ -120,6 +120,7 @@ def resolve_query(query: str, limit: int = DEFAULT_SEARCH_LIMIT) -> SearchOutcom
     try:
         matches = search_titles(query, limit=limit)
         if matches and not _looks_like_name(query):
+            logger.info("search source=qdrant query=%r matches=%d", query, len(matches))
             return SearchOutcome(source="qdrant", matches=matches)
         if matches:
             confirmed = [
@@ -128,8 +129,15 @@ def resolve_query(query: str, limit: int = DEFAULT_SEARCH_LIMIT) -> SearchOutcom
                 if _has_lexical_overlap(query, match.payload.get("title", ""))
             ]
             if confirmed:
+                logger.info(
+                    "search source=qdrant query=%r matches=%d (lexical)",
+                    query,
+                    len(confirmed),
+                )
                 return SearchOutcome(source="qdrant", matches=confirmed)
-        return SearchOutcome(source="tmdb", tmdb_candidates=find_tmdb_candidates(query, limit))
+        candidates = find_tmdb_candidates(query, limit)
+        logger.info("search source=tmdb query=%r candidates=%d", query, len(candidates))
+        return SearchOutcome(source="tmdb", tmdb_candidates=candidates)
     except Exception as exc:  # حدود التطبيق: نُعيد خطأ مفهومًا للواجهة بدل الانهيار
         logger.warning("resolve_query failed for %r: %s", query, exc)
         return SearchOutcome(source="error", error=str(exc))
