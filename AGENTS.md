@@ -313,6 +313,7 @@ recommendations.
 -   Create a small manually reviewed evaluation set.
 -   Measure relevance at top 4 and inspect failure cases.
 -   Test latency and API usage.
+-   Enforce a search rate limit of 5 searches per minute per client IP.
 -   Deploy the Streamlit app.
 -   Configure Streamlit Secrets.
 -   Verify the deployed app connects securely to Qdrant Cloud.
@@ -331,6 +332,8 @@ maintained reproducibly.
 -   Recommendations exclude titles from the same series/franchise as the
     source (matched by shared significant title tokens), not only the
     exact same record, so sequels and franchise entries are filtered out.
+-   Search rate limiting: 5 searches per minute per client IP, using an
+    in-memory sliding-window limiter (no extra infrastructure).
 
 Ask for these decisions before implementing corresponding filters or
 making claims about catalog coverage.

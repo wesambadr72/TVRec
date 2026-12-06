@@ -9,12 +9,13 @@ wheels/
 # Virtual environments
 .venv
 
-# Environment variables
+# Environment variables and secrets
 .env
 .env.*
 !.env.example
 *.env
 !*.env.example
+.streamlit/secrets.toml
 
 # Ingestion checkpoint
 .ingestion_checkpoint.json

@@ -4,6 +4,7 @@
 
 import logging
 import os
+import uuid
 
 import streamlit as st
 
@@ -31,14 +32,17 @@ try:
 except Exception:  # لا يوجد secrets.toml محليًا؛ نعتمد على .env
     pass
 
-from config import ConfigError  
-from src.pipelines.ingestion import ingest_title  
-from src.services.recommendations import recommend_similar  
-from src.services.search import resolve_query  
+from config import ConfigError
+from src.pipelines.ingestion import ingest_title
+from src.services.rate_limit import SlidingWindowRateLimiter
+from src.services.recommendations import recommend_similar
+from src.services.search import resolve_query
 
 POSTER_BASE_URL = "https://image.tmdb.org/t/p/w500"
 RECOMMENDATION_LIMIT = 4
 OVERVIEW_PREVIEW_CHARS = 200
+SEARCH_RATE_LIMIT = 5
+SEARCH_WINDOW_SECONDS = 60
 
 
 def poster_url(payload: dict) -> str | None:
@@ -67,6 +71,32 @@ def _preview(text: str) -> str:
     if len(text) <= OVERVIEW_PREVIEW_CHARS:
         return text
     return text[:OVERVIEW_PREVIEW_CHARS] + "…"
+
+
+@st.cache_resource
+def get_search_limiter() -> SlidingWindowRateLimiter:
+    """مُحدِّد واحد مشترك لكل الجلسات خلال عمر العملية.
+
+    Streamlit يعيد تشغيل السكربت في كل تفاعل، لذا لا تكفي متغيّرات الموديول العادية
+    ولا ``session_state`` (المحلي للجلسة). ``cache_resource`` يضمن نسخة واحدة فقط.
+    """
+    return SlidingWindowRateLimiter(
+        max_requests=SEARCH_RATE_LIMIT,
+        window_seconds=SEARCH_WINDOW_SECONDS,
+    )
+
+
+def _client_id() -> str:
+    """هوية العميل للحدّ: IP عند توفره، وإلا معرّف جلسة عشوائي (تطوير محلي)."""
+    try:
+        ip = st.context.ip_address
+    except Exception:  # خارج سياق تشغيل Streamlit
+        ip = None
+    if ip:
+        return f"ip:{ip}"
+    if "client_id" not in st.session_state:
+        st.session_state["client_id"] = uuid.uuid4().hex
+    return f"session:{st.session_state['client_id']}"
 
 
 def _select(payload: dict) -> None:
@@ -130,12 +160,11 @@ def _render_outcome(outcome) -> None:
     if not outcome.tmdb_candidates:
         st.info("No matching titles found on TMDB. Try a different phrasing.")
         return
-    st.caption("The title you select will be added to Qdrant on demand.")
     for candidate in outcome.tmdb_candidates:
         _render_choice(
             candidate,
             key=f"add-{candidate.get('media_type')}-{candidate.get('tmdb_id')}",
-            button_label="Add & Select",
+            button_label="Select",
             on_click=lambda cand=candidate: _ingest_and_select(cand),
         )
 
@@ -202,16 +231,23 @@ def main() -> None:
 
     query = st.text_input(
         "Search",
-        placeholder="e.g. a survival movie in space, or Black Clover",
+        placeholder="e.g. a survival movie in space.",
     )
     if st.button("Search", type="primary"):
-        st.session_state.pop("selected", None)
-        st.session_state.pop("outcome", None)
         if not query.strip():
             st.warning("Type a title or a description first.")
         else:
-            with st.spinner("Searching…"):
-                st.session_state["outcome"] = resolve_query(query.strip())
+            decision = get_search_limiter().check(_client_id())
+            if not decision.allowed:
+                st.warning(
+                    f"Rate limit reached: max {SEARCH_RATE_LIMIT} searches per minute. "
+                    f"Try again in {decision.retry_after:.0f}s."
+                )
+            else:
+                st.session_state.pop("selected", None)
+                st.session_state.pop("outcome", None)
+                with st.spinner("Searching…"):
+                    st.session_state["outcome"] = resolve_query(query.strip())
 
     outcome = st.session_state.get("outcome")
     if outcome is not None:
